@@ -74,7 +74,7 @@ const wa=(m,x)=>window.open('https://wa.me/91'+String(m).replace(/\D/g,'').slice
 /* ---------- admin auth (same ID/password as before) ---------- */
 async function boot(){
 if(!window.crypto||!crypto.subtle){$('lsub').textContent='Open this page over https (secure connection).';$('gb').disabled=true;return}
-try{cfg=(await db.ref('admin').once('value')).val()}catch(e){$('lsub').textContent='Cannot reach the database. Check internet.';return}
+try{cfg=(await db.ref('admin').once('value')).val()}catch(e){const m=String(e.code||e.message||e);$('lsub').textContent=/permission/i.test(m)?'Blocked by Firebase rules: the "admin" path is not readable. See the rules fix.':'Cannot reach the database ('+m+'). Check internet.';return}
 if(!cfg){$('lsub').textContent='First time setup: create your admin ID and password';$('cw').classList.remove('hidden');$('gb').textContent='Create admin'}
 else if(sessionStorage.getItem('tsa')===cfg.hash)openApp()}
 async function go(){const u=$('au').value.trim().toLowerCase(),p=$('ap').value;if(u.length<3||p.length<6)return toast('ID min 3 and password min 6 characters',1);
