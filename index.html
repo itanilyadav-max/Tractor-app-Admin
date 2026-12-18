@@ -5,6 +5,7 @@
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <style>
 :root{--g:#17603a;--ink:#15221a;--bg:#eef3ea;--ln:#dde5d8;--rd:#b42318;--am:#b7791f}
 body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:var(--bg);color:var(--ink)}
@@ -32,7 +33,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
 <label class="block"><span class="lbl">Admin ID</span><input id="au" class="inp" autocomplete="username"></label>
 <label class="block"><span class="lbl">Password</span><input id="ap" class="inp" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')go()"></label>
 <label id="cw" class="hidden block"><span class="lbl">Confirm password</span><input id="ap2" class="inp" type="password" autocomplete="new-password"></label></div>
-<button id="gb" class="btn k w-full mt-4" onclick="go()">Continue</button></div></div></div>
+<button id="gb" class="btn k w-full mt-4" onclick="go()">Continue</button><button id="nm" class="text-xs underline text-slate-500 w-full mt-3" onclick="newMode()">First time? Create admin account</button></div></div></div>
 
 <div id="app" class="hidden">
 <header class="sticky top-0 z-30" style="background:var(--ink);color:#fff"><div class="max-w-6xl mx-auto px-4 h-14 flex items-center gap-3"><span class="text-xl">🛡️</span><b class="mr-2">Admin Pro</b><nav id="tn" class="max-md:hidden flex gap-1 flex-1"></nav><span class="flex-1 md:hidden"></span><span id="dot" class="text-xs font-bold text-amber-300">● …</span><button class="btn o s" onclick="logout()">Logout</button></div></header>
@@ -43,6 +44,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
 <div class="card p-4 flex items-center gap-3 flex-wrap"><div class="flex-1 min-w-[180px]"><b>Default renewal fee ₹</b><p class="text-xs text-slate-500">Saved with every renewal so revenue reports work. Use 0 if free.</p></div><input id="fee" class="inp" style="width:120px" type="number" inputmode="numeric" min="0" oninput="localStorage.setItem('tsfee',this.value)"></div>
 <div class="card p-4"><div class="flex justify-between items-center mb-3"><h3 class="font-extrabold">⚠️ Needs attention</h3><button id="ra" class="btn s" onclick="renewAttention()"></button></div><div id="at" class="space-y-2"></div></div>
 <div class="grid md:grid-cols-2 gap-4"><div class="card p-4"><h3 class="font-extrabold mb-3">New owners, last 14 days</h3><div id="sg"></div></div><div class="card p-4"><h3 class="font-extrabold mb-3">Status overview</h3><div id="sb"></div></div></div>
+<div class="card p-4"><h3 class="font-extrabold mb-2">🔒 Security</h3><p id="scs" class="text-sm mb-3"></p><div class="flex gap-2 flex-wrap"><button class="btn o s" onclick="showRules(1)">Rules: Phase 1 (migration)</button><button class="btn k s" onclick="showRules(2)">Rules: Phase 2 (strict)</button></div></div>
 </section>
 
 <section id="t-ow" class="tab hidden space-y-3">
@@ -58,35 +60,59 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
 </div>
 
 <div id="dm" class="modal hidden"><div class="card w-full max-w-lg p-5"><div class="flex justify-between items-start gap-2 sticky top-0 bg-white z-10 pb-3"><div id="dh" class="min-w-0"></div><button class="btn o s" onclick="closeD()" aria-label="Close">✕</button></div><div id="db" class="mt-4 space-y-4"></div></div></div>
+<div id="rmod" class="modal hidden"><div class="card w-full max-w-2xl p-5"><div class="flex justify-between items-start"><b>Firebase security rules</b><button class="btn o s" onclick="$('rmod').classList.add('hidden');$('rmod').classList.remove('flex')">✕</button></div><p id="rhd" class="text-sm my-2"></p><textarea id="rtx" class="inp" style="min-height:280px;font-family:monospace;font-size:12px" readonly></textarea><button class="btn w-full mt-2" onclick="$('rtx').select();document.execCommand('copy');toast('Copied')">Copy rules</button><p class="text-xs text-slate-500 mt-2">Paste into Firebase console, Realtime Database, Rules, then Publish.</p></div></div>
 <div id="toast" class="hidden fixed left-1/2 -translate-x-1/2 bottom-24 md:bottom-8 z-[200] text-white text-sm font-bold px-4 py-3 rounded-2xl shadow-lg max-w-[90vw] text-center"></div>
 
 <script>
-firebase.initializeApp({apiKey:"AIzaSyAw3e0vyvECQrVyMzwCuScJ6MXG0iI0WMA",authDomain:"fruit-hub-portal.firebaseapp.com",databaseURL:"https://fruit-hub-portal-default-rtdb.firebaseio.com",projectId:"fruit-hub-portal",storageBucket:"fruit-hub-portal.firebasestorage.app",messagingSenderId:"124900629070",appId:"1:124900629070:web:bca0272754c57525d5c11f"});
-const db=firebase.database(),$=i=>document.getElementById(i),D=864e5,pad=n=>String(n).padStart(2,'0');
+const CFG={apiKey:"AIzaSyAw3e0vyvECQrVyMzwCuScJ6MXG0iI0WMA",authDomain:"fruit-hub-portal.firebaseapp.com",databaseURL:"https://fruit-hub-portal-default-rtdb.firebaseio.com",projectId:"fruit-hub-portal",storageBucket:"fruit-hub-portal.firebasestorage.app",messagingSenderId:"124900629070",appId:"1:124900629070:web:bca0272754c57525d5c11f"};firebase.initializeApp(CFG);
+const db=firebase.database(),auth=firebase.auth(),$=i=>document.getElementById(i),D=864e5,pad=n=>String(n).padStart(2,'0');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>'₹'+Math.round(+n||0).toLocaleString('en-IN'),dt=x=>x?new Date(x).toLocaleDateString('en-IN'):'—',mk=d=>d.getFullYear()+'-'+pad(d.getMonth()+1),dk=d=>mk(d)+'-'+pad(d.getDate());
 const ago=x=>{if(!x)return 'Never';const d=Math.floor((Date.now()-x)/D);return d<=0?'Today':d+'d ago'};
 let cfg=null,users={},usage={},fil='all',tab='ov',sel=new Set(),cur=null,tmo,uLoaded=false,uBusy=false;
 const toast=(m,e)=>{const x=$('toast');x.textContent=m;x.style.background=e?'#b42318':'#15221a';x.classList.remove('hidden');clearTimeout(tmo);tmo=setTimeout(()=>x.classList.add('hidden'),2800)};
-async function sh(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 const wa=(m,x)=>window.open('https://wa.me/91'+String(m).replace(/\D/g,'').slice(-10)+'?text='+encodeURIComponent(x),'_blank');
 
-/* ---------- admin auth (same ID/password as before) ---------- */
-async function boot(){
-if(!window.crypto||!crypto.subtle){$('lsub').textContent='Open this page over https (secure connection).';$('gb').disabled=true;return}
-try{cfg=(await db.ref('admin').once('value')).val()}catch(e){const m=String(e.code||e.message||e);$('lsub').textContent=/permission/i.test(m)?'Blocked by Firebase rules: the "admin" path is not readable. See the rules fix.':'Cannot reach the database ('+m+'). Check internet.';return}
-if(!cfg){$('lsub').textContent='First time setup: create your admin ID and password';$('cw').classList.remove('hidden');$('gb').textContent='Create admin'}
-else if(sessionStorage.getItem('tsa')===cfg.hash)openApp()}
-async function go(){const u=$('au').value.trim().toLowerCase(),p=$('ap').value;if(u.length<3||p.length<6)return toast('ID min 3 and password min 6 characters',1);
-const f=JSON.parse(localStorage.getItem('tsaf')||'{}');if(f.until>Date.now())return toast('Too many wrong tries. Wait 5 minutes.',1);
-const h=await sh('tsa1:'+u+':'+p);
-if(!cfg){if(p!==$('ap2').value)return toast('Passwords do not match',1);try{await db.ref('admin').set({user:u,hash:h,createdAt:Date.now()});cfg={user:u,hash:h}}catch(e){return toast('Could not save. Try again.',1)}}
-else if(cfg.user!==u||cfg.hash!==h){const n=(f.n||0)+1;localStorage.setItem('tsaf',JSON.stringify(n>=5?{n:0,until:Date.now()+3e5}:{n}));return toast('Wrong ID or password',1)}
-localStorage.removeItem('tsaf');sessionStorage.setItem('tsa',h);openApp()}
-function logout(){sessionStorage.removeItem('tsa');location.reload()}
-function openApp(){$('lg').classList.add('hidden');$('app').classList.remove('hidden');$('fee').value=localStorage.getItem('tsfee')||'0';nav();
+/* ---------- admin auth (Firebase Authentication) ---------- */
+const AD='@admin.tractorseva.app';let mode='in',opened=false,AEM='';
+function boot(){if(!window.crypto||!crypto.subtle)$('lsub').textContent='Open this page over https (secure connection).';
+auth.onAuthStateChanged(u=>{if(u&&u.email&&u.email.endsWith(AD))openApp(u)})}
+function newMode(){mode='new';$('cw').classList.remove('hidden');$('gb').textContent='Create admin';$('lsub').textContent='Create your admin ID and password';$('nm').classList.add('hidden')}
+async function sh(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function go(){const u=$('au').value.trim().toLowerCase().replace(/[^a-z0-9._-]/g,''),p=$('ap').value;if(u.length<3||p.length<6)return toast('ID min 3 and password min 6 characters',1);
+const f=JSON.parse(localStorage.getItem('tsaf')||'{}');if(f.until>Date.now())return toast('Too many wrong tries. Wait 5 minutes.',1);const em=u+AD;
+try{
+if(mode==='new'){if(p!==$('ap2').value)return toast('Passwords do not match',1);await auth.createUserWithEmailAndPassword(em,p)}
+else{try{await auth.signInWithEmailAndPassword(em,p)}catch(e){
+if(!/invalid|wrong|not-found/.test(e.code))throw e;
+let cfg=null;try{cfg=(await db.ref('admin').once('value')).val()}catch(x){}
+if(cfg&&cfg.user===u&&cfg.hash===await sh('tsa1:'+u+':'+p))await auth.createUserWithEmailAndPassword(em,p);
+else{const n=(f.n||0)+1;localStorage.setItem('tsaf',JSON.stringify(n>=5?{n:0,until:Date.now()+3e5}:{n}));return toast('Wrong ID or password',1)}}}
+localStorage.removeItem('tsaf')}
+catch(e){toast(/already/.test(e.code)?'This admin ID already exists. Log in instead.':/too-many/.test(e.code)?'Too many tries. Wait a few minutes.':/operation-not-allowed/.test(e.code)?'Enable Email/Password sign-in in Firebase first.':'Failed: '+(e.code||e.message),1)}}
+function logout(){auth.signOut().finally(()=>location.reload())}
+function openApp(u){if(opened)return;opened=true;AEM=u.email;$('lg').classList.add('hidden');$('app').classList.remove('hidden');$('fee').value=localStorage.getItem('tsfee')||'0';nav();
 db.ref('.info/connected').on('value',s=>{const d=$('dot');d.textContent='● '+(s.val()?'Live':'Offline');d.className='text-xs font-bold '+(s.val()?'text-emerald-300':'text-red-300')});
-db.ref('owners').on('value',s=>{users=s.val()||{};render();if(cur&&!$('dm').classList.contains('hidden'))rDet()},()=>toast('Could not load users',1))}
+db.ref('owners').on('value',s=>{users=s.val()||{};render();if(cur&&!$('dm').classList.contains('hidden'))rDet()},()=>toast('Could not load users. Check Firebase rules.',1))}
+
+/* ---------- security rules generator ---------- */
+function secStat(){const a=Object.values(users).filter(Boolean),n=a.length,k=a.filter(u=>u.uid).length;
+$('scs').textContent=k+' of '+n+' owners are on secure login. '+(n&&k===n?'Everyone is secured: publish the Phase 2 rules to lock the database.':'Publish Phase 1 now. Publish Phase 2 once everyone shows as secured.')}
+function rulesTxt(ph){const L=ph===1,ADM="auth != null && auth.token.email === '"+AEM+"'";
+const OKS="(newData.child('status').val() === data.child('status').val() || (!data.child('status').exists() && newData.child('status').val() === 'active'))",
+OKE="(newData.child('expiresAt').val() === data.child('expiresAt').val() || (!data.child('expiresAt').exists() && newData.child('expiresAt').val() <= now + 1382400000))",
+OKL="newData.child('lifetime').val() === data.child('lifetime').val()",
+SELF="auth != null && data.child('uid').val() === auth.uid && newData.child('uid').val() === auth.uid && "+OKL+" && "+OKS+" && "+OKE,
+NEWREC="auth != null && !data.exists() && newData.child('uid').val() === auth.uid && newData.child('status').val() === 'active' && newData.child('expiresAt').val() <= now + 1382400000 && !newData.child('lifetime').exists()",
+MIG=L?" || (auth != null && data.exists() && !data.child('uid').exists() && newData.child('uid').val() === auth.uid && "+OKL+" && "+OKS+" && "+OKE+")":"",
+OWN="auth != null && root.child('owners/owner_' + $m + '/uid').val() === auth.uid"+(L?" || !root.child('owners/owner_' + $m + '/uid').exists()":"");
+const r={rules:{
+reg:{$m:{'.read':true,'.write':ADM+" || (auth != null && !data.exists() && newData.child('uid').val() === auth.uid && root.child('owners/owner_' + $m + '/uid').val() === auth.uid)"}},
+owners:{'.read':ADM,$id:{'.read':ADM+" || (auth != null && data.child('uid').val() === auth.uid)"+(L?" || !data.child('uid').exists()":""),'.write':ADM+" || ("+NEWREC+") || ("+SELF+")"+MIG}},
+tractorApp:{'.read':ADM,$m:{'.read':OWN,'.write':OWN}}}};
+if(L)r.rules.admin={'.read':true,'.write':false};
+return JSON.stringify(r,null,2)}
+function showRules(ph){$('rtx').value=rulesTxt(ph);$('rhd').textContent=ph===1?'Phase 1: publish this now. Owners move to secure login as they sign in. Not-yet-moved owners stay open, as today.':'Phase 2: publish only when every owner shows as secured. This locks the whole database to the owner and to you.';$('rmod').classList.remove('hidden');$('rmod').classList.add('flex')}
 
 /* ---------- helpers ---------- */
 function state(u){const n=Date.now();return u.status==='blocked'?'blocked':u.lifetime?'lifetime':u.expiresAt?(u.expiresAt<n?'expired':(u.expiresAt-n<=3*D?'expiring':'active')):'active'}
@@ -101,8 +127,8 @@ const msgNudge=u=>`Hello ${u.name}, need any help with Tractor Seva? Reply here 
 /* ---------- navigation ---------- */
 const TABS=[['ov','🏠','Overview'],['ow','👥','Owners'],['rp','📈','Reports']];
 function nav(){$('tn').innerHTML=TABS.map(([k,i,l])=>`<button class="tb ${tab===k?'on':''}" onclick="go2('${k}')">${i} ${l}</button>`).join('');$('bn').innerHTML=TABS.map(([k,i,l])=>`<button class="tb py-2 text-[11px] font-bold flex flex-col items-center min-h-[56px] ${tab===k?'on':''}" onclick="go2('${k}')"><span class="text-xl">${i}</span>${l}</button>`).join('')}
-function go2(k){tab=k;document.querySelectorAll('.tab').forEach(e=>e.classList.add('hidden'));$('t-'+k).classList.remove('hidden');nav();render();window.scrollTo(0,0)}
-function render(){({ov:rOv,ow:rOw,rp:rRp})[tab]();rBulk()}
+function go2(k){if(k!=='ow')sel.clear();tab=k;document.querySelectorAll('.tab').forEach(e=>e.classList.add('hidden'));$('t-'+k).classList.remove('hidden');nav();render();window.scrollTo(0,0)}
+function render(){({ov:rOv,ow:rOw,rp:rRp})[tab]();if(tab==='ov')secStat();rBulk()}
 
 /* ---------- overview ---------- */
 const K=(l,v,c='',f)=>`<button class="card p-4 text-left" ${f?`onclick="fil='${f}';go2('ow')"`:''}><p class="text-xs font-bold text-slate-500">${l}</p><p class="text-2xl font-extrabold ${c}">${v}</p></button>`;
@@ -121,6 +147,7 @@ function renewAttention(){const A=att();if(A.length&&confirm('Renew '+A.length+'
 function rOw(){const q=$('q').value.trim().toLowerCase(),qd=q.replace(/\D/g,''),s=$('srt').value;
 $('fc').innerHTML=[['all','All'],['active','Active'],['expiring','Expiring'],['expired','Expired'],['lifetime','Lifetime ♾️'],['blocked','Deactivated']].map(([k,l])=>`<button class="chip ${fil===k?'on':''}" onclick="fil='${k}';rOw()">${l}</button>`).join('');
 const a=list().filter(u=>(fil==='all'||u.s===fil)&&(!q||[u.name,u.tractor,u.village].some(v=>String(v||'').toLowerCase().includes(q))||(qd&&String(u.mobile||'').includes(qd))));
+{const vis=new Set(a.map(u=>u.id));[...sel].forEach(i=>{if(!vis.has(i))sel.delete(i)});rBulk()}
 a.sort((x,y)=>s==='login'?(y.lastLogin||0)-(x.lastLogin||0):s==='new'?joined(y)-joined(x):s==='name'?String(x.name).localeCompare(y.name):s==='bill'?((y.us&&y.us.b)||0)-((x.us&&x.us.b)||0):(x.expiresAt||9e15)-(y.expiresAt||9e15));
 $('ul').innerHTML=a.map(u=>{const d=dl(u),id=esc(u.id),us=u.us;return `<div class="card p-4 ${sel.has(u.id)?'ring-2 ring-emerald-600':''}"><div class="flex gap-3"><input type="checkbox" ${sel.has(u.id)?'checked':''} onchange="tog('${id}')" aria-label="Select"><button class="flex-1 text-left min-w-0" onclick="openU('${id}')"><div class="flex justify-between gap-2"><b class="truncate">${esc(u.name)}</b><span class="tag ${TG[u.s]}">${LB[u.s]}</span></div><p class="text-xs text-slate-500 truncate">${esc(u.tractor||'')} • ${esc(u.mobile)} • ${esc(u.village||'')}</p><p class="text-xs text-slate-500 mt-1">Login ${ago(u.lastLogin)} • ${u.lifetime?'♾️ Lifetime access':u.expiresAt?(d>0?d+'d left':'Expired '+dt(u.expiresAt)):'Starts at next login'}</p>${us?`<p class="text-xs mt-1 text-emerald-800 font-bold">${us.c} clients • ${us.w} works • ${fmt(us.b)}</p>`:''}</button></div>
 <div class="flex gap-2 mt-3">${u.s==='blocked'?`<button class="btn s" onclick="setStatus(['${id}'],'active')">✅ Activate</button>`:`<button class="btn s" onclick="renewMany(['${id}'],15)">+15d</button><button class="btn o s" onclick="setStatus(['${id}'],'blocked')">⛔</button>`}<button class="btn s w" onclick="wa('${esc(u.mobile)}',msgRenew(users['${id}']))">💬</button><a class="btn o s" href="tel:${esc(u.mobile)}">📞</a><button class="btn o s ml-auto" onclick="openU('${id}')">Details ›</button></div></div>`}).join('')||'<p class="text-center text-slate-500 py-8 md:col-span-3">No owners found</p>'}
@@ -142,7 +169,13 @@ ids.forEach(id=>{const u=users[id];if(!u)return;up[id+'/lifetime']=on?true:null;
 save(up,on?'Lifetime access given ♾️':'Lifetime removed. 15 days given.').then(()=>sel.clear())}
 function undoRenew(id){const u=users[id],e=Object.entries(u.renewals||{}).sort((a,b)=>b[1].at-a[1].at)[0];if(!e)return toast('Nothing to undo',1);const[k,r]=e;if(r.ps===undefined)return toast('Older record, cannot be undone',1);
 if(!confirm('Undo the last renewal ('+(r.days?'+'+r.days+' days':'lifetime')+')?'))return;save({[id+'/expiresAt']:r.pe||null,[id+'/status']:r.ps||'active',[id+'/lifetime']:r.pl?true:null,[id+'/renewals/'+k]:null},'Last renewal undone')}
-async function resetPin(id){const p=$('np').value.trim();if(!/^\d{4}$/.test(p))return toast('Enter a 4-digit PIN',1);await save({[id+'/pinHash']:await sh('tsv1:'+users[id].mobile+':'+p),[id+'/pin']:null},'PIN changed');$('np').value=''}
+const sec=()=>firebase.apps.find(a=>a.name==='sec')||firebase.initializeApp(CFG,'sec');
+async function resetPin(id){const p=$('np').value.trim();if(!/^\d{4}$/.test(p))return toast('Enter a 4-digit PIN',1);const m=users[id].mobile;
+try{const reg=(await db.ref('reg/'+m).once('value')).val();let v=(reg&&reg.v||1)+1,cr=null;const a2=sec().auth();
+for(let k=0;k<6&&!cr;k++){try{cr=await a2.createUserWithEmailAndPassword(m+'.v'+v+'@owners.tractorseva.app','tsv2-'+p+'-'+m)}catch(e){if(e.code==='auth/email-already-in-use')v++;else throw e}}
+if(!cr)throw new Error('could not create login');const uid=cr.user.uid;await a2.signOut();
+await db.ref().update({['owners/'+id+'/uid']:uid,['owners/'+id+'/pinHash']:null,['owners/'+id+'/pin']:null,['reg/'+m]:{uid,v}});$('np').value='';toast('PIN changed. Tell the owner the new PIN.')}
+catch(e){toast('Failed: '+(e.code||e.message),1)}}
 async function saveNote(id){await save({[id+'/adminNote']:$('nt').value.trim()||null},'Note saved')}
 
 /* ---------- usage + detail ---------- */
