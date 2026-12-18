@@ -69,7 +69,7 @@ const db=firebase.database(),auth=firebase.auth(),$=i=>document.getElementById(i
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>'₹'+Math.round(+n||0).toLocaleString('en-IN'),dt=x=>x?new Date(x).toLocaleDateString('en-IN'):'—',mk=d=>d.getFullYear()+'-'+pad(d.getMonth()+1),dk=d=>mk(d)+'-'+pad(d.getDate());
 const ago=x=>{if(!x)return 'Never';const d=Math.floor((Date.now()-x)/D);return d<=0?'Today':d+'d ago'};
-let cfg=null,users={},usage={},fil='all',tab='ov',sel=new Set(),cur=null,tmo,uLoaded=false,uBusy=false;
+let cfg=null,users={},usage={},fil='all',tab='ov',sel=new Set(),cur=null,tmo,uLoaded=true,uBusy=false;
 const toast=(m,e)=>{const x=$('toast');x.textContent=m;x.style.background=e?'#b42318':'#15221a';x.classList.remove('hidden');clearTimeout(tmo);tmo=setTimeout(()=>x.classList.add('hidden'),2800)};
 const wa=(m,x)=>window.open('https://wa.me/91'+String(m).replace(/\D/g,'').slice(-10)+'?text='+encodeURIComponent(x),'_blank');
 
@@ -110,15 +110,15 @@ const r={rules:{
 reg:{$m:{'.read':true,'.write':ADM+" || (auth != null && !data.exists() && newData.child('uid').val() === auth.uid && root.child('owners/owner_' + $m + '/uid').val() === auth.uid)"}},
 owners:{'.read':ADM,$id:{'.read':ADM+" || (auth != null && data.child('uid').val() === auth.uid)"+(L?" || !data.child('uid').exists()":""),'.write':ADM+" || ("+NEWREC+") || ("+SELF+")"+MIG}},
 tractorApp:{'.read':ADM,$m:{'.read':OWN,'.write':OWN}}}};
-if(L)r.rules.admin={'.read':true,'.write':false};
+Object.assign(r.rules,{dairyOwners:{'.read':false,'.write':false,$id:{'.read':true,'.write':true}},dairyApp:{'.read':false,'.write':false,$mobile:{'.read':true,'.write':true,milkEntries:{'.indexOn':['date','pending']}}},admin:{'.read':true,'.write':true}});
 return JSON.stringify(r,null,2)}
-function showRules(ph){$('rtx').value=rulesTxt(ph);$('rhd').textContent=ph===1?'Phase 1: publish this now. Owners move to secure login as they sign in. Not-yet-moved owners stay open, as today.':'Phase 2: publish only when every owner shows as secured. This locks the whole database to the owner and to you.';$('rmod').classList.remove('hidden');$('rmod').classList.add('flex')}
+function showRules(ph){$('rtx').value=rulesTxt(ph);$('rhd').textContent=ph===1?'Phase 1: publish this now. Includes your dairy app rules unchanged. Owners move to secure login as they sign in; not-yet-moved owners stay open, as today.':'Phase 2: publish only when every owner shows as secured. This locks the whole database to the owner and to you.';$('rmod').classList.remove('hidden');$('rmod').classList.add('flex')}
 
 /* ---------- helpers ---------- */
 function state(u){const n=Date.now();return u.status==='blocked'?'blocked':u.lifetime?'lifetime':u.expiresAt?(u.expiresAt<n?'expired':(u.expiresAt-n<=3*D?'expiring':'active')):'active'}
 const LB={active:'Active',expiring:'Expiring soon',expired:'Expired',blocked:'Deactivated',lifetime:'Lifetime ♾️'},TG={active:'bg-emerald-100 text-emerald-800',expiring:'bg-amber-100 text-amber-800',expired:'bg-red-100 text-red-700',blocked:'bg-slate-800 text-white',lifetime:'bg-purple-100 text-purple-800'};
 const dl=u=>u.lifetime||!u.expiresAt?null:Math.ceil((u.expiresAt-Date.now())/D),joined=u=>Date.parse(u.createdAt)||0;
-const list=()=>Object.entries(users).filter(([k,u])=>u).map(([id,u])=>({...u,id,s:state(u),us:usage[u.mobile]}));
+const list=()=>Object.entries(users).filter(([k,u])=>u).map(([id,u])=>({...u,id,s:state(u),us:u.stats}));
 const bars=(rows,f=x=>x)=>{const mx=Math.max(1,...rows.map(r=>r[1]));return rows.map(([l,v,x])=>`<div class="mb-2"><div class="flex justify-between text-sm"><span class="truncate">${esc(l)}</span><b>${f(v)}</b></div><div class="bar"><i style="width:${Math.max(v?4:0,v/mx*100)}%;${x||''}"></i></div></div>`).join('')};
 const FEE=()=>{const e=cur&&!$('dm').classList.contains('hidden')&&$('df')?$('df'):$('fee');return Math.max(0,Math.round(+e.value||0))};
 const msgRenew=u=>`Hello ${u.name}, your Tractor Seva access ${u.expiresAt&&u.expiresAt<Date.now()?'ended':'ends'} on ${dt(u.expiresAt)}. Please renew to continue using the app.`;
@@ -157,16 +157,16 @@ function rBulk(){$('bk').classList.toggle('hidden',!sel.size);$('bkn').textConte
 const bulkRenew=n=>sel.size&&renewMany([...sel],n),bulkLife=()=>sel.size&&setLife([...sel],true),bulkStatus=s=>{if(sel.size&&(s==='active'||confirm('Deactivate '+sel.size+' owners? They are logged out immediately.')))setStatus([...sel],s)};
 
 /* ---------- actions ---------- */
-async function save(up,msg){try{await db.ref('owners').update(up);toast(msg||'Saved')}catch(e){toast('Failed. Check internet.',1)}}
+async function save(up,msg){try{await db.ref('owners').update(up);toast(msg||'Saved');return true}catch(e){toast('Failed. Check internet.',1);return false}}
 function renewMany(ids,n){n=Math.round(+n);if(!(n>0&&n<=365))return toast('Enter days between 1 and 365',1);const up={},f=FEE(),now=Date.now();
 ids.forEach(id=>{const u=users[id];if(!u)return;up[id+'/status']='active';up[id+'/expiresAt']=Math.max(now,u.expiresAt||0)+n*D;up[id+'/renewals/'+db.ref().push().key]={at:now,days:n,amount:f,pe:u.expiresAt||0,ps:u.status||'active',pl:!!u.lifetime}});
-save(up,ids.length===1?'Renewed +'+n+'d • valid until '+dt(up[ids[0]+'/expiresAt']):'Renewed '+ids.length+' owners +'+n+' days').then(()=>{sel.clear()})}
+save(up,ids.length===1?'Renewed +'+n+'d • valid until '+dt(up[ids[0]+'/expiresAt']):'Renewed '+ids.length+' owners +'+n+' days').then(ok=>{if(ok)sel.clear()})}
 function setFromToday(id,n){n=Math.round(+n);if(!(n>0&&n<=365))return toast('Enter days between 1 and 365',1);save({[id+'/status']:'active',[id+'/expiresAt']:Date.now()+n*D,[id+'/lifetime']:null,[id+'/renewals/'+db.ref().push().key]:{at:Date.now(),days:n,amount:FEE(),pe:users[id].expiresAt||0,ps:users[id].status||'active',pl:!!users[id].lifetime}},'Set to '+n+' days from today')}
 function setStatus(ids,s){const up={},now=Date.now();ids.forEach(id=>{const u=users[id];if(!u)return;up[id+'/status']=s;if(s==='active'&&!u.lifetime&&(!u.expiresAt||u.expiresAt<now))up[id+'/expiresAt']=now+15*D});
-if(s==='blocked'&&ids.length===1&&!confirm('Deactivate '+users[ids[0]].name+'? They are logged out immediately.'))return;save(up,s==='active'?'Activated':'Deactivated').then(()=>sel.clear())}
+if(s==='blocked'&&ids.length===1&&!confirm('Deactivate '+users[ids[0]].name+'? They are logged out immediately.'))return;save(up,s==='active'?'Activated':'Deactivated').then(ok=>{if(ok)sel.clear()})}
 function setLife(ids,on){ids=[].concat(ids);if(on&&!confirm('Give lifetime access to '+ids.length+' owner(s)?'))return;const up={},now=Date.now(),f=FEE();
 ids.forEach(id=>{const u=users[id];if(!u)return;up[id+'/lifetime']=on?true:null;up[id+'/status']='active';up[id+'/expiresAt']=on?Date.UTC(2100,0,1):now+15*D;up[id+'/renewals/'+db.ref().push().key]={at:now,days:on?0:15,amount:on?f:0,pe:u.expiresAt||0,ps:u.status||'active',pl:!!u.lifetime}});
-save(up,on?'Lifetime access given ♾️':'Lifetime removed. 15 days given.').then(()=>sel.clear())}
+save(up,on?'Lifetime access given ♾️':'Lifetime removed. 15 days given.').then(ok=>{if(ok)sel.clear()})}
 function undoRenew(id){const u=users[id],e=Object.entries(u.renewals||{}).sort((a,b)=>b[1].at-a[1].at)[0];if(!e)return toast('Nothing to undo',1);const[k,r]=e;if(r.ps===undefined)return toast('Older record, cannot be undone',1);
 if(!confirm('Undo the last renewal ('+(r.days?'+'+r.days+' days':'lifetime')+')?'))return;save({[id+'/expiresAt']:r.pe||null,[id+'/status']:r.ps||'active',[id+'/lifetime']:r.pl?true:null,[id+'/renewals/'+k]:null},'Last renewal undone')}
 const sec=()=>firebase.apps.find(a=>a.name==='sec')||firebase.initializeApp(CFG,'sec');
@@ -179,17 +179,15 @@ catch(e){toast('Failed: '+(e.code||e.message),1)}}
 async function saveNote(id){await save({[id+'/adminNote']:$('nt').value.trim()||null},'Note saved')}
 
 /* ---------- usage + detail ---------- */
-const stat=o=>{const ws=Object.values((o||{}).works||{}).filter(Boolean);return{c:Object.keys((o||{}).clients||{}).length,w:ws.length,b:ws.reduce((s,w)=>s+(w.totalAmount||0),0),p:ws.reduce((s,w)=>s+(w.pending||0),0),l:ws.reduce((x,w)=>(w.date||'')>x?w.date:x,'')}};
-async function loadUsage(){if(uBusy)return;uBusy=true;toast('Loading usage…');try{const v=(await db.ref('tractorApp').once('value')).val()||{};usage={};for(const m in v)usage[m]=stat(v[m]);uLoaded=true;render();if(cur)rDet();toast('Usage loaded')}catch(e){toast('Could not load usage',1)}uBusy=false}
-async function openU(id){cur=id;rDet();$('dm').classList.remove('hidden');$('dm').classList.add('flex');
-if(!usage[users[id].mobile]){try{usage[users[id].mobile]=stat((await db.ref('tractorApp/'+users[id].mobile).once('value')).val());if(cur===id)rDet()}catch(e){}}}
+function loadUsage(){render();if(cur)rDet();toast('Usage updated')}
+function openU(id){cur=id;rDet();$('dm').classList.remove('hidden');$('dm').classList.add('flex')}
 function closeD(){cur=null;$('dm').classList.add('hidden');$('dm').classList.remove('flex')}
 function rDet(){const u=users[cur];if(!u)return closeD();const keep={};['df','nd','np','nt'].forEach(i=>{const e=$(i);if(e)keep[i]=e.value});
-const s=state(u),d=dl(u),id=esc(cur),us=usage[u.mobile],rn=Object.values(u.renewals||{}).sort((a,b)=>b.at-a.at);
+const s=state(u),d=dl(u),id=esc(cur),us=u.stats,rn=Object.values(u.renewals||{}).sort((a,b)=>b.at-a.at);
 $('dh').innerHTML=`<p class="text-xl font-extrabold truncate">${esc(u.name)}</p><p class="text-sm text-slate-500">${esc(u.tractor||'')} • ${esc(u.mobile)} • ${esc(u.village||'')}</p><span class="tag ${TG[s]} mt-2">${LB[s]}</span>`;
 $('db').innerHTML=`<div class="grid grid-cols-3 gap-2 text-sm"><div class="rounded-xl bg-slate-50 p-3"><span class="lbl">Joined</span><b>${dt(joined(u))}</b></div><div class="rounded-xl bg-slate-50 p-3"><span class="lbl">Last login</span><b>${ago(u.lastLogin)}</b></div><div class="rounded-xl bg-slate-50 p-3"><span class="lbl">Valid until</span><b>${u.lifetime?'♾️ Lifetime':u.expiresAt?dt(u.expiresAt):'Next login'}</b></div></div>
 ${d!==null?`<p class="text-sm font-bold ${d<=3?'text-amber-700':'text-emerald-800'}">${d>0?d+' days of access left':'Access ended '+dt(u.expiresAt)}</p>`:''}
-<div class="grid grid-cols-4 gap-2 text-center text-xs">${us?[['Clients',us.c],['Works',us.w],['Billed',fmt(us.b)],['Pending',fmt(us.p)]].map(([l,v])=>`<div class="rounded-xl bg-emerald-50 p-2">${l}<br><b class="text-sm">${v}</b></div>`).join(''):'<p class="col-span-4 text-slate-500">Loading usage…</p>'}</div>
+<div class="grid grid-cols-4 gap-2 text-center text-xs">${us?[['Clients',us.c],['Works',us.w],['Billed',fmt(us.b)],['Pending',fmt(us.p)]].map(([l,v])=>`<div class="rounded-xl bg-emerald-50 p-2">${l}<br><b class="text-sm">${v}</b></div>`).join(''):'<p class="col-span-4 text-slate-500 text-xs">No usage yet. Appears after the owner opens the latest app.</p>'}</div>
 <div class="rounded-2xl border p-3 space-y-2"><div class="flex gap-2 items-center"><span class="lbl mb-0 flex-1">Renew access • fee ₹</span><input id="df" class="inp" style="width:100px;min-height:38px" type="number" inputmode="numeric" value="${$('fee').value}"></div>
 <div class="grid grid-cols-4 gap-2">${[7,15,30,90].map(n=>`<button class="btn s" onclick="renewMany(['${id}'],${n})">+${n}d</button>`).join('')}</div>
 <div class="flex gap-2"><input id="nd" class="inp" style="width:90px;min-height:38px" type="number" min="1" max="365" value="15"><button class="btn o s flex-1" onclick="renewMany(['${id}'],$('nd').value)">Add days</button><button class="btn o s flex-1" onclick="setFromToday('${id}',$('nd').value)">Set from today</button></div>
@@ -201,19 +199,19 @@ ${d!==null?`<p class="text-sm font-bold ${d<=3?'text-amber-700':'text-emerald-80
 for(const i in keep)if($(i))$(i).value=keep[i]}
 
 /* ---------- reports ---------- */
-function rRp(){if(!uLoaded&&!uBusy)loadUsage();const a=list(),n=Date.now(),rv=revenue(),us=Object.values(usage);
+function rRp(){if(!uLoaded&&!uBusy)loadUsage();const a=list(),n=Date.now(),rv=revenue(),us=a.map(u=>u.stats).filter(Boolean);
 const ms=[];for(let i=5;i>=0;i--){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-i);ms.push(mk(d))}
 const top=a.filter(u=>u.us).sort((x,y)=>y.us.b-x.us.b).slice(0,6),inact=a.filter(u=>u.s!=='blocked'&&(!u.lastLogin||n-u.lastLogin>7*D)).sort((x,y)=>(x.lastLogin||0)-(y.lastLogin||0)).slice(0,8);
 const idle=uLoaded?a.filter(u=>u.s!=='blocked'&&n-joined(u)>2*D&&(!u.us||!u.us.w)).slice(0,8):[];
 const fc=[0,1,2,3].map(i=>[i?'Week '+(i+1):'This week',a.filter(u=>u.s!=='blocked'&&u.expiresAt&&u.expiresAt>=n+i*7*D&&u.expiresAt<n+(i+1)*7*D).length]);
 const row=(u,m)=>`<div class="flex items-center gap-2 py-1.5 border-b"><button class="flex-1 text-left min-w-0" onclick="openU('${esc(u.id)}')"><b class="block truncate text-sm">${esc(u.name)}</b><span class="text-xs text-slate-500">${esc(u.mobile)} • login ${ago(u.lastLogin)}</span></button><button class="btn s w" onclick="wa('${esc(u.mobile)}',msgNudge(users['${esc(u.id)}']))">💬</button></div>`;
 $('rv').innerHTML=`<div class="card p-4"><h3 class="font-extrabold mb-1">Revenue (renewals)</h3><p class="text-2xl font-extrabold text-emerald-700 mb-3">${fmt(Object.values(rv).reduce((x,y)=>x+y,0))} <span class="text-xs font-semibold text-slate-500">all time</span></p>${bars(ms.map(m=>[m,rv[m]||0]),fmt)}</div>
-<div class="card p-4"><h3 class="font-extrabold mb-3">Platform usage ${uLoaded?'':'(loading…)'}</h3><div class="grid grid-cols-2 gap-2 text-center text-xs">${[['Clients',us.reduce((s,x)=>s+x.c,0)],['Works',us.reduce((s,x)=>s+x.w,0)],['Total billed',fmt(us.reduce((s,x)=>s+x.b,0))],['Pending dues',fmt(us.reduce((s,x)=>s+x.p,0))]].map(([l,v])=>`<div class="rounded-xl bg-emerald-50 p-3">${l}<br><b class="text-lg">${v}</b></div>`).join('')}</div></div>
+<div class="card p-4"><h3 class="font-extrabold mb-3">Platform usage</h3><div class="grid grid-cols-2 gap-2 text-center text-xs">${[['Clients',us.reduce((s,x)=>s+x.c,0)],['Works',us.reduce((s,x)=>s+x.w,0)],['Total billed',fmt(us.reduce((s,x)=>s+x.b,0))],['Pending dues',fmt(us.reduce((s,x)=>s+x.p,0))]].map(([l,v])=>`<div class="rounded-xl bg-emerald-50 p-3">${l}<br><b class="text-lg">${v}</b></div>`).join('')}</div></div>
 <div class="card p-4"><h3 class="font-extrabold mb-3">Top owners by billing</h3>${bars(top.map(u=>[u.name,u.us.b]),fmt)||''}${top.length?'':'<p class="text-sm text-slate-500">No usage yet</p>'}</div>
 <div class="card p-4"><h3 class="font-extrabold mb-3">Expiry forecast</h3>${bars(fc,x=>x+' owners')}</div>
 <div class="card p-4"><h3 class="font-extrabold mb-2">😴 Not logged in for 7+ days</h3>${inact.map(row).join('')||'<p class="text-sm text-slate-500">Everyone is active 🎉</p>'}</div>
 <div class="card p-4"><h3 class="font-extrabold mb-2">📭 Joined but no work recorded</h3>${idle.map(row).join('')||'<p class="text-sm text-slate-500">'+(uLoaded?'None 🎉':'Loading…')+'</p>'}</div>`}
-const q2=v=>'"'+String(v??'').replace(/"/g,'""')+'"',dl2=(name,txt)=>{const x=document.createElement('a');x.href=URL.createObjectURL(new Blob(['\ufeff'+txt],{type:'text/csv'}));x.download=name;x.click()};
+const q2=v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'},dl2=(name,txt)=>{const x=document.createElement('a');x.href=URL.createObjectURL(new Blob(['\ufeff'+txt],{type:'text/csv'}));x.download=name;x.click()};
 function exportOwners(){let c='Name,Tractor,Mobile,Village,Status,Joined,Last login,Expires,Clients,Works,Billed,Pending,Note\n';list().forEach(u=>{const s=u.us||{};c+=[u.name,u.tractor,u.mobile,u.village,LB[u.s],dt(joined(u)),dt(u.lastLogin),dt(u.expiresAt),s.c,s.w,s.b,s.p,u.adminNote].map(q2).join(',')+'\n'});dl2('Tractor_Seva_Owners.csv',c)}
 function exportRev(){let c='Date,Owner,Mobile,Days,Amount\n';list().forEach(u=>Object.values(u.renewals||{}).forEach(r=>{c+=[dt(r.at),u.name,u.mobile,r.days,r.amount].map(q2).join(',')+'\n'}));dl2('Tractor_Seva_Revenue.csv',c)}
 window.onload=boot;
